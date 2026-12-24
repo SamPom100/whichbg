@@ -17,9 +17,6 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
     private var scrollView: NSScrollView?
     private var collectionView: NSCollectionView?
     private var errorLabelView: NSTextField?
-    private var upscaleStates: [String: UpscaleState] = [:]
-    private var upscaleTimer: Timer?
-    private let networkButton = NSButton(title: "Allow network…", target: nil, action: nil)
     
     @objc func exitAction(_ sender: Any) {
         NSApplication.shared.terminate(self)
@@ -27,12 +24,6 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
     
     @objc func helpAction(_ sender: Any) {
         if let url = URL(string: "https://github.com/SamPom100/whichbg") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-    
-    @objc func networkAction(_ sender: Any) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -96,14 +87,6 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         refreshButton.frame = NSRect(x: 10, y: 6, width: 75, height: 24)
         bottomBar.addSubview(refreshButton)
         
-        networkButton.target = self
-        networkButton.action = #selector(networkAction)
-        networkButton.bezelStyle = .rounded
-        networkButton.toolTip = "The upscale server did not answer. Turn on WhichBG in Local Network."
-        networkButton.frame = NSRect(x: popoverWidth - 166, y: 5, width: 130, height: 26)
-        networkButton.isHidden = true
-        bottomBar.addSubview(networkButton)
-        
         self.view = containerView
     }
     
@@ -129,31 +112,6 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         loadWallpapers()
     }
     
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        refreshUpscaleStates()
-        upscaleTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-            self?.refreshUpscaleStates()
-        }
-    }
-    
-    override func viewDidDisappear() {
-        super.viewDidDisappear()
-        upscaleTimer?.invalidate()
-        upscaleTimer = nil
-    }
-    
-    private func refreshUpscaleStates() {
-        Upscaler.fetchStates(of: wallpaperPaths) { [weak self] states in
-            guard let self = self else { return }
-            self.upscaleStates = states ?? [:]
-            self.networkButton.isHidden = states != nil
-            for case let item as WallpaperItem in self.collectionView?.visibleItems() ?? [] {
-                item.showUpscaleState(item.path.flatMap { self.upscaleStates[$0] })
-            }
-        }
-    }
-    
     func loadWallpapers() {
         loadViewIfNeeded()
         let files = WallpaperStore.shared.getWallpapers().filter(isFile)
@@ -166,9 +124,6 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
             self.scrollView?.isHidden = false
             self.wallpaperPaths = files
             self.collectionView?.reloadData()
-            if upscaleTimer != nil {
-                refreshUpscaleStates()
-            }
         }
     }
     
@@ -196,7 +151,6 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         if let wallpaperItem = item as? WallpaperItem {
             let path = wallpaperPaths[indexPath.item]
             wallpaperItem.setup(path: path)
-            wallpaperItem.showUpscaleState(upscaleStates[path])
         }
         return item
     }
@@ -214,8 +168,9 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
 class WallpaperItem: NSCollectionViewItem {
     var path: String?
     private var imageLayer: CALayer?
-    private var upscaleState: UpscaleState?
-    private let upscaleButton = NSButton(title: "", target: nil, action: nil)
+    
+    /// Address of an optional web page that manages the wallpapers. The button shows only when it is set.
+    private let sortServer = UserDefaults.standard.string(forKey: "SortServer").flatMap { URL(string: $0) }
     
     override func loadView() {
         let cardWidth: CGFloat = 416
@@ -235,11 +190,20 @@ class WallpaperItem: NSCollectionViewItem {
         container.layer?.addSublayer(imgLayer)
         self.imageLayer = imgLayer
         
-        upscaleButton.bezelStyle = .rounded
-        upscaleButton.target = self
-        upscaleButton.action = #selector(upscaleAction)
-        upscaleButton.isHidden = true
-        container.addSubview(upscaleButton)
+        if let host = sortServer?.host {
+            let button = NSButton(title: "", target: self, action: #selector(openInSort))
+            button.attributedTitle = NSAttributedString(string: "Open in \(host)", attributes: [
+                .foregroundColor: NSColor.white,
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold)
+            ])
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.7).cgColor
+            button.layer?.cornerRadius = 7
+            let width = ceil(button.attributedTitle.size().width) + 20
+            button.frame = NSRect(x: cardWidth - width - 8, y: 8, width: width, height: 26)
+            container.addSubview(button)
+        }
         
         self.view = container
     }
@@ -253,34 +217,13 @@ class WallpaperItem: NSCollectionViewItem {
         }
     }
     
-    func showUpscaleState(_ state: UpscaleState?) {
-        upscaleState = state
-        upscaleButton.isHidden = state == nil
-        switch state {
-        case .upscaling?: upscaleButton.title = "Upscaling…"
-        case .review?: upscaleButton.title = "Review upscale"
-        case .replacing?: upscaleButton.title = "Replacing…"
-        case .failed?: upscaleButton.title = "Failed, try again"
-        default: upscaleButton.title = "Upscale"
-        }
-        upscaleButton.isEnabled = state != .upscaling && state != .replacing
-        upscaleButton.sizeToFit()
-        upscaleButton.setFrameOrigin(NSPoint(x: view.bounds.width - upscaleButton.frame.width - 8, y: 8))
-    }
-    
-    @objc private func upscaleAction(_ sender: Any) {
-        guard let path = path else { return }
-        if upscaleState == .review {
-            if let server = Upscaler.server {
-                NSWorkspace.shared.open(server)
-            }
-            return
-        }
-        showUpscaleState(.upscaling)
-        Upscaler.upscale(path) { [weak self] state in
-            if self?.path == path {
-                self?.showUpscaleState(state ?? .failed)
-            }
+    @objc private func openInSort(_ sender: Any) {
+        guard let path = path, let server = sortServer,
+              var page = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return }
+        page.queryItems = [URLQueryItem(name: "open", value: (path as NSString).lastPathComponent)]
+        page.percentEncodedQuery = page.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        if let url = page.url {
+            NSWorkspace.shared.open(url)
         }
     }
     

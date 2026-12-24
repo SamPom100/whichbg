@@ -15,17 +15,15 @@ This is where this app comes in. Upon execution, it sits quietly in the status b
 > **Updated for modern macOS (Sonoma, Sequoia, & later)**:
 > Updated for macOS Sonoma and Sequoia! Modernized to Swift 5 and integrated with the macOS Unified Logging System (`com.apple.wallpaper`) to provide real-time wallpaper rotation tracking and zero-latency UI rendering.
 
-## Upscale a blurry wallpaper
+## Open a wallpaper in your own web page
 
-WhichBG can send a wallpaper to your own upscale server. This is off by default. To turn it on, set the server address and restart the app:
+If you run a web page that manages your wallpapers, WhichBG can add a button that opens it. This is off by default. Set the address and restart the app:
 
 ```sh
-defaults write com.musicallyut.WhichBG UpscaleServer http://your-server.lan
+defaults write com.musicallyut.WhichBG SortServer http://your-server.lan
 ```
 
-An **Upscale** button then shows on each wallpaper that the server knows. It changes to **Review upscale** when the new copy is ready, and opens the server in your browser. WhichBG sends only file names.
-
-The server must answer `POST /api/wallpapers` and `POST /api/wallpapers/upscale`. Both take `{"names": ["file.png"]}` and return `{"wallpapers": {"file.png": "ready"}}`. The states are `ready`, `upscaling`, `review`, `replacing`, `failed`, and `null` for an unknown file. Plain HTTP works for `.local` and `.lan` names.
+The button opens `http://your-server.lan?open=<file name>` in your browser.
 
 ## Screenshots
 

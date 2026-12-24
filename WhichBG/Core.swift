@@ -31,46 +31,6 @@ private func modificationDate(of path: String) -> Date {
     return Date.distantPast
 }
 
-enum UpscaleState: String {
-    case ready, upscaling, review, replacing, failed
-}
-
-/// Talks to an optional server that upscales wallpapers. Off until the UpscaleServer default is set.
-enum Upscaler {
-    static var server: URL? {
-        return UserDefaults.standard.string(forKey: "UpscaleServer").flatMap { URL(string: $0) }
-    }
-    
-    static func fetchStates(of paths: [String], completion: @escaping ([String: UpscaleState]?) -> Void) {
-        post("api/wallpapers", paths: paths, completion: completion)
-    }
-    
-    static func upscale(_ path: String, completion: @escaping (UpscaleState?) -> Void) {
-        post("api/wallpapers/upscale", paths: [path]) { completion($0?[path]) }
-    }
-    
-    private static func post(_ endpoint: String, paths: [String], completion: @escaping ([String: UpscaleState]?) -> Void) {
-        guard let server = server, !paths.isEmpty else { return }
-        var request = URLRequest(url: server.appendingPathComponent(endpoint), timeoutInterval: 15)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["names": paths.map { ($0 as NSString).lastPathComponent }])
-        
-        URLSession.shared.dataTask(with: request) { data, response, _ in
-            var states: [String: UpscaleState]?
-            if (response as? HTTPURLResponse)?.statusCode == 200, let data = data,
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let found = json["wallpapers"] as? [String: Any] {
-                states = [:]
-                for path in paths {
-                    states?[path] = (found[(path as NSString).lastPathComponent] as? String).flatMap { UpscaleState(rawValue: $0) }
-                }
-            }
-            DispatchQueue.main.async { completion(states) }
-        }.resume()
-    }
-}
-
 class WallpaperStore {
     static let shared = WallpaperStore()
     
