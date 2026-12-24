@@ -42,9 +42,9 @@ cat << 'EOF' > "$APP_DIR/Contents/Info.plist"
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6</string>
+	<string>0.6.1</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -79,6 +79,8 @@ EOF
 # Copy Resources (Use 64x64 high-res asset for sharp status icon on Retina screens)
 cp "$DIR/WhichBG/Images.xcassets/StatusIcon.imageset/Website_Design_64.png" "$APP_DIR/Contents/Resources/StatusIcon.png" 2>/dev/null || true
 cp "$DIR/WhichBG/Images.xcassets/AppIcon.appiconset/Website_Design_256.png" "$APP_DIR/Contents/Resources/AppIcon.png" 2>/dev/null || true
+
+codesign --force --sign - "$APP_DIR"
 
 # Update zipped app if app directory exists
 if [ -d "$DIR/app" ]; then

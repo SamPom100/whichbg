@@ -19,6 +19,7 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
     private var errorLabelView: NSTextField?
     private var upscaleStates: [String: UpscaleState] = [:]
     private var upscaleTimer: Timer?
+    private let networkButton = NSButton(title: "Allow network…", target: nil, action: nil)
     
     @objc func exitAction(_ sender: Any) {
         NSApplication.shared.terminate(self)
@@ -26,6 +27,12 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
     
     @objc func helpAction(_ sender: Any) {
         if let url = URL(string: "https://github.com/SamPom100/whichbg") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    
+    @objc func networkAction(_ sender: Any) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -89,6 +96,14 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         refreshButton.frame = NSRect(x: 10, y: 6, width: 75, height: 24)
         bottomBar.addSubview(refreshButton)
         
+        networkButton.target = self
+        networkButton.action = #selector(networkAction)
+        networkButton.bezelStyle = .rounded
+        networkButton.toolTip = "The upscale server did not answer. Turn on WhichBG in Local Network."
+        networkButton.frame = NSRect(x: popoverWidth - 166, y: 5, width: 130, height: 26)
+        networkButton.isHidden = true
+        bottomBar.addSubview(networkButton)
+        
         self.view = containerView
     }
     
@@ -132,6 +147,7 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         Upscaler.fetchStates(of: wallpaperPaths) { [weak self] states in
             guard let self = self else { return }
             self.upscaleStates = states ?? [:]
+            self.networkButton.isHidden = states != nil
             for case let item as WallpaperItem in self.collectionView?.visibleItems() ?? [] {
                 item.showUpscaleState(item.path.flatMap { self.upscaleStates[$0] })
             }
