@@ -17,6 +17,8 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
     private var scrollView: NSScrollView?
     private var collectionView: NSCollectionView?
     private var errorLabelView: NSTextField?
+    private var upscaleStates: [String: UpscaleState] = [:]
+    private var upscaleTimer: Timer?
     
     @objc func exitAction(_ sender: Any) {
         NSApplication.shared.terminate(self)
@@ -112,9 +114,33 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         loadWallpapers()
     }
     
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        refreshUpscaleStates()
+        upscaleTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            self?.refreshUpscaleStates()
+        }
+    }
+    
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        upscaleTimer?.invalidate()
+        upscaleTimer = nil
+    }
+    
+    private func refreshUpscaleStates() {
+        Upscaler.fetchStates(of: wallpaperPaths) { [weak self] states in
+            guard let self = self else { return }
+            self.upscaleStates = states ?? [:]
+            for case let item as WallpaperItem in self.collectionView?.visibleItems() ?? [] {
+                item.showUpscaleState(item.path.flatMap { self.upscaleStates[$0] })
+            }
+        }
+    }
+    
     func loadWallpapers() {
         loadViewIfNeeded()
-        let files = WallpaperStore.shared.getWallpapers()
+        let files = WallpaperStore.shared.getWallpapers().filter(isFile)
         if files.isEmpty {
             self.wallpaperPaths = []
             showError("No wallpaper files found.")
@@ -124,6 +150,9 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
             self.scrollView?.isHidden = false
             self.wallpaperPaths = files
             self.collectionView?.reloadData()
+            if upscaleTimer != nil {
+                refreshUpscaleStates()
+            }
         }
     }
     
@@ -151,6 +180,7 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
         if let wallpaperItem = item as? WallpaperItem {
             let path = wallpaperPaths[indexPath.item]
             wallpaperItem.setup(path: path)
+            wallpaperItem.showUpscaleState(upscaleStates[path])
         }
         return item
     }
@@ -168,6 +198,8 @@ class DesktopPictureViewController: NSViewController, NSCollectionViewDataSource
 class WallpaperItem: NSCollectionViewItem {
     var path: String?
     private var imageLayer: CALayer?
+    private var upscaleState: UpscaleState?
+    private let upscaleButton = NSButton(title: "", target: nil, action: nil)
     
     override func loadView() {
         let cardWidth: CGFloat = 416
@@ -187,6 +219,12 @@ class WallpaperItem: NSCollectionViewItem {
         container.layer?.addSublayer(imgLayer)
         self.imageLayer = imgLayer
         
+        upscaleButton.bezelStyle = .rounded
+        upscaleButton.target = self
+        upscaleButton.action = #selector(upscaleAction)
+        upscaleButton.isHidden = true
+        container.addSubview(upscaleButton)
+        
         self.view = container
     }
     
@@ -196,6 +234,37 @@ class WallpaperItem: NSCollectionViewItem {
         self.view.toolTip = (path as NSString).lastPathComponent + "\n" + path
         if let img = NSImage(byReferencingFile: path) {
             self.imageLayer?.contents = img
+        }
+    }
+    
+    func showUpscaleState(_ state: UpscaleState?) {
+        upscaleState = state
+        upscaleButton.isHidden = state == nil
+        switch state {
+        case .upscaling?: upscaleButton.title = "Upscaling…"
+        case .review?: upscaleButton.title = "Review upscale"
+        case .replacing?: upscaleButton.title = "Replacing…"
+        case .failed?: upscaleButton.title = "Failed, try again"
+        default: upscaleButton.title = "Upscale"
+        }
+        upscaleButton.isEnabled = state != .upscaling && state != .replacing
+        upscaleButton.sizeToFit()
+        upscaleButton.setFrameOrigin(NSPoint(x: view.bounds.width - upscaleButton.frame.width - 8, y: 8))
+    }
+    
+    @objc private func upscaleAction(_ sender: Any) {
+        guard let path = path else { return }
+        if upscaleState == .review {
+            if let server = Upscaler.server {
+                NSWorkspace.shared.open(server)
+            }
+            return
+        }
+        showUpscaleState(.upscaling)
+        Upscaler.upscale(path) { [weak self] state in
+            if self?.path == path {
+                self?.showUpscaleState(state ?? .failed)
+            }
         }
     }
     
